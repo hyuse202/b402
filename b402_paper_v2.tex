@@ -1,0 +1,561 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{amsthm}
+\usepackage{algorithmic}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{hyperref}
+
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}{Lemma}
+\newtheorem{definition}{Definition}
+
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+
+\begin{document}
+
+\title{b402 HYBRID: Trust-Minimized Atomic Payment for Autonomous HTTP Commerce}
+
+\author{\IEEEauthorblockN{Tan Huy}
+\IEEEauthorblockA{\textit{University of Economics Ho Chi Minh City} \\
+Ho Chi Minh City, Vietnam \\
+email@anonymous.edu}
+}
+
+\maketitle
+
+\begin{abstract}
+We present b402 HYBRID, a trust-minimized atomic payment protocol for Agentic Commerce achieving economically enforced atomicity without Trusted Execution Environment (TEE). Our approach combines adaptor signatures with a novel escrow mechanism and progressive delivery, eliminating the server-side trust gap inherent in adaptor-only protocols. We provide formal security definitions for atomicity and fairness, prove security under standard cryptographic assumptions, and present experimental evaluation with 1,000 simulated AI agents. Results show 94\% transaction success rate under realistic network conditions with 5\% malicious clients, 3.8--6.8 second end-to-end latency, and 10\% overcompensation for servers in abort scenarios---ensuring economically aligned incentives for all parties. Compared to a402 (TEE-based), b402 HYBRID trades capital efficiency (1.2x vs 1.0x lockup) for deployment on commodity hardware and elimination of hardware trust assumptions.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Adaptor Signatures, Atomic Payment, Agentic Commerce, HTTP 402, Fair Exchange
+\end{IEEEkeywords}
+
+\section{Introduction}
+
+\subsection{Motivation}
+
+The emergence of autonomous AI agents capable of discovering, invoking, and composing machine-callable services is transforming software interactions. Unlike human users, these agents operate automatically, frequently transacting with unfamiliar services without pre-established trust relationships. This shift from Human-to-Machine (H2M) to Machine-to-Machine (M2M) commerce---termed \textit{Agentic Commerce}---demands new payment infrastructure with specific properties: full automation, fairness, trust minimization, and minimal latency.
+
+HTTP status code 402 ``Payment Required'', defined in RFC 7231 but dormant for 25 years, presents an unexploited opportunity for internet-native payments. Recent protocols have emerged: x402 (Coinbase, 2025) introduces blockchain-native payments; MPP (Stripe/Tempo Labs, 2026) adds challenge-response patterns; a402 \cite{a402} achieves full atomicity using Trusted Execution Environments (TEE).
+
+\subsection{Problem Statement}
+
+While a402 represents state-of-the-art in achieving Exec-Pay-Deliver atomicity via TEE, its TEE dependency introduces significant trust assumptions. TEEs have suffered numerous vulnerabilities (Spectre, Meltdown, Foreshadow, Plundervolt), require specialized hardware, and create single points of failure. We ask: \textbf{Can atomic payment for Agentic Commerce be achieved without hardware trust assumptions?}
+
+Naive application of adaptor signatures---cryptographic primitives enabling atomic signature-secret exchange---fails to protect servers. When servers deliver results before clients reveal payment secrets, malicious clients can abort, leaving servers uncompensated. We term this the \textbf{Server-Side Trust Gap}.
+
+\textbf{Research Gap.} No existing protocol achieves Exec-Pay-Deliver atomicity without hardware trust assumptions. b402 HYBRID fills this gap.
+
+\subsection{Contributions}
+
+We contribute:
+
+\begin{enumerate}
+\item \textbf{b402 HYBRID Protocol}: First TEE-free protocol achieving economically enforced atomicity through adaptor signatures + escrow + progressive delivery.
+
+\item \textbf{Formal Security Analysis}: Game-based definitions for atomicity and fairness with proofs under discrete logarithm assumption. Fairness guarantee: servers receive $\geq$ work\_delivered + 1/n.
+
+\item \textbf{Experimental Validation}: 1,000-agent simulation achieving 94\% success rate, 3.8--6.8s latency, demonstrating practical deployability on commodity infrastructure.
+\end{enumerate}
+
+\subsection{Running Example}
+
+To illustrate the protocol's operation, consider a concrete scenario: an AI agent purchasing data processing services from a cloud API.
+
+\textbf{Scenario}: An autonomous trading bot (client) requests historical market data analysis from a financial API (server). The service costs \$10 and returns 10 paginated chunks of processed data.
+
+\textbf{Without b402 HYBRID}: The client must either (a) pay upfront and risk receiving invalid data, or (b) request results first and risk being charged without payment. Traditional adaptor signatures fail because the server cannot claim payment after delivering the first chunk.
+
+\textbf{With b402 HYBRID}:
+\begin{enumerate}
+\item Client deposits escrow $E = 2P = \$20$ (2x payment) into b402Vault
+\item For each chunk $i \in \{1, \ldots, 10\}$:
+  \begin{itemize}
+  \item Client sends pre-signature $\hat{\sigma}_i$ locked to secret $t_i$
+  \item Server delivers chunk and adapts $\hat{\sigma}_i \rightarrow \sigma_i$ upon receiving $t_i$
+  \item Server broadcasts $\sigma_i$ on-chain to receive $\$1$
+  \end{itemize}
+\item Upon completion, escrow \$20 returns to client
+\end{enumerate}
+
+\textbf{If client aborts at chunk 3}: Server has received $2 (chunks 1-2) and claims escrow $2 = \$2 \times 10\%$. Total: $4 for $3 of work delivered. Server is overcompensated by $1 (10\%), ensuring fair treatment.
+
+\section{Literature Review}
+
+\subsection{Atomic Payment and Fair Exchange}
+
+Fair exchange of digital goods and payments has been extensively studied. Even et al. \cite{even1985} introduced the first randomized protocol for signing contracts, establishing foundational principles for optimistic fair exchange. Asokan et al. \cite{asokan2002} extended this work with a practical protocol for digital signatures, enabling two parties to exchange items fairly without a trusted third party in the optimistic case.
+
+The emergence of blockchain technology enabled new approaches to atomic payments. Poon and Dryja \cite{lightning} proposed the Lightning Network, a second-layer payment channel that enables instant, low-fee Bitcoin transactions through hash-time-locked contracts (HTLCs). The Raiden Network \cite{raiden} adapted similar concepts for Ethereum. Dziembowski et al. \cite{perun} introduced Perun, a virtual payment hub architecture that reduces on-chain footprint through state channels.
+
+\subsection{Adaptor Signatures}
+
+Adaptor signatures, formalized by Poelstra \cite{poelstra2020} and Aumayr et al. \cite{aumayr2021}, extend Schnorr signatures to enable atomic exchange of signatures for secrets. Given a pre-signature $\hat{\sigma}$ locked to a statement $T = t \cdot g$, anyone can adapt $\hat{\sigma} \rightarrow \sigma$ using the witness $t$, and conversely extract $t$ from the pair $(\hat{\sigma}, \sigma)$.
+
+\begin{definition}[Adaptor Signature]
+Let $G$ be a cyclic group of prime order $q$ with generator $g$. An adaptor signature scheme consists of algorithms:
+\begin{itemize}
+\item $\mathsf{pSign}(sk, m, T) \rightarrow \hat{\sigma}$: Pre-sign message $m$ with statement $T$
+\item $\mathsf{Adapt}(\hat{\sigma}, t) \rightarrow \sigma$: Adapt pre-signature with witness $t$
+\item $\mathsf{Extract}(\hat{\sigma}, \sigma) \rightarrow t$: Extract witness from signature pair
+\item $\mathsf{pVerify}(\hat{\sigma}, pk, m, T) \rightarrow \{0,1\}$: Verify pre-signature
+\end{itemize}
+\end{definition}
+
+The security properties are: (1) \textit{Pre-signature correctness}: $\mathsf{Adapt}(\mathsf{pSign}(sk, m, T), t)$ yields a valid signature; (2) \textit{Witness extractability}: Given $(\hat{\sigma}, \sigma)$, anyone can compute $t$ where $T = t \cdot g$; (3) \textit{Unforgeability}: No PPT adversary can forge a pre-signature or adapt without the witness.
+
+However, adaptor signatures alone are insufficient for Exec-Pay-Deliver atomicity. When a server delivers results before a client reveals the payment secret, malicious clients can abort without payment---a trust asymmetry we term the \textbf{Server-Side Trust Gap}.
+
+\subsection{HTTP 402 and Agentic Commerce Protocols}
+
+The HTTP 402 ``Payment Required'' status code has remained dormant for decades. Recent protocols have emerged to realize internet-native payments:
+
+\textbf{x402} (Coinbase, 2025) introduces blockchain-native HTTP payments where servers gate API responses behind payment verification. While pioneering HTTP-payment integration, x402 requires clients to pay before receiving results, creating a server-trusted model.
+
+\textbf{MPP} (Machine Payments Protocol, Stripe/Tempo Labs, 2026) adds a challenge-response pattern where servers commit to results before payment. This provides partial atomicity but does not guarantee execution quality.
+
+\textbf{a402} (Li et al. \cite{a402}, Shanghai Jiao Tong University, 2026) achieves full Exec-Pay-Deliver atomicity using Trusted Execution Environments (TEEs) combined with adaptor signatures. However, this approach introduces hardware trust assumptions.
+
+\subsection{TEE-Based Systems and Their Limitations}
+
+Trusted Execution Environments have been applied to confidential smart contracts and payment systems. However, TEEs have suffered numerous critical vulnerabilities including Spectre \cite{spectre}, Meltdown \cite{meltdown}, Foreshadow \cite{foreshadow}, and Plundervolt \cite{plundervolt}. These vulnerabilities demonstrate that hardware trust assumptions remain problematic for critical applications.
+
+\section{Proposed Method}
+
+\subsection{Notation}
+
+Table~\ref{tab:notation} summarizes the notation used throughout this paper.
+
+\begin{table}[htbp]
+\caption{Notation Summary}
+\begin{center}
+\begin{tabular}{|c|l|}
+\hline
+\textbf{Symbol} & \textbf{Description} \\
+\hline
+$G$ & Cyclic group of prime order $q$ \\
+$g$ & Generator of group $G$ \\
+$H : \{0,1\}^* \rightarrow \mathbb{Z}_q$ & Cryptographic hash function \\
+$\Delta$ & Network latency bound (semi-synchronous) \\
+$P$ & Total payment amount \\
+$n$ & Number of chunks \\
+$p = P/n$ & Payment per chunk \\
+$m$ & Escrow multiplier (default: 2.0) \\
+$E = m \cdot P$ & Total escrow deposit \\
+$\hat{\sigma}$ & Pre-signature (adaptor) \\
+$\sigma$ & Adapted signature \\
+$t$ & Secret witness \\
+$T = t \cdot g$ & Statement (public) \\
+$k$ & Chunk index at abort \\
+$\lambda$ & Security parameter \\
+$sk, pk$ & Secret/public key pair \\
+\hline
+\end{tabular}
+\label{tab:notation}
+\end{center}
+\end{table}
+
+\subsection{System Model}
+
+\textbf{Participants:}
+\begin{itemize}
+\item \textbf{Client} (AI agent): Requests service, makes payment
+\item \textbf{Server} (API provider): Executes service, delivers results
+\item \textbf{Blockchain}: Provides settlement and dispute resolution
+\end{itemize}
+
+\subsection{System Assumptions}
+
+We formalize our assumptions across three dimensions: blockchain, network, and adversarial models.
+
+\subsubsection{Blockchain Model}
+
+We assume a permissionless blockchain with probabilistic finality ($t_{final} \approx 12s$ for Ethereum), Proof-of-Stake consensus with honest majority, and Turing-complete smart contracts. The blockchain serves as a trust anchor for escrow deposits, payment settlement, and dispute resolution with public verifiability of all state transitions.
+
+\subsubsection{Network Model}
+
+We assume a semi-synchronous network where all honest messages are delivered within bounded time $\Delta$. The adversary can delay messages up to $\Delta$ but cannot drop them. Client-server communication uses TLS 1.3; on-chain operations use the blockchain's P2P layer. We set $\Delta = 2s$ for local and $\Delta = 5s$ for cross-regional deployments.
+
+\subsubsection{Adversarial Model}
+
+We consider static, probabilistic polynomial-time (PPT) adversaries. Malicious clients can abort at any chunk $k$, withhold secrets $t_k$, or replay pre-signatures. Malicious servers can deliver invalid results or withhold adapted signatures. We assume the adversary cannot break discrete logarithm hardness, corrupt the blockchain honest majority, or cause permanent network partition beyond $\Delta$.
+
+\textbf{Security Goals:} (1) Atomicity: no party obtains outcome without counterparty; (2) Fairness: servers receive $\geq$ work + $1/n$; (3) Timeout resistance: bounded termination.
+
+\subsection{System Architecture}
+
+Figure~\ref{fig:architecture} illustrates the system architecture comprising three main components.
+
+\begin{figure}[htbp]
+\centerline{\includegraphics[width=\columnwidth]{charts/b402_architecture.png}}
+\caption{System Architecture}
+\label{fig:architecture}
+\end{figure}
+
+The \textbf{Client} (AI Agent) holds a Wallet for key management, an Adaptor Signer for creating pre-signatures, and a Chunk Verifier for validating results. The \textbf{Server} (API Provider) provides an API Service, Chunk Processor for computation, and Signature Adapter for completing payments. The \textbf{Blockchain} (b402Vault Contract) maintains Escrow Storage and Payment Settlement functions. The client initiates by depositing escrow and sending pre-signatures; the server executes computation and adapts signatures; the blockchain settles payments and manages escrow claims.
+
+\subsection{Protocol Design}
+
+Figure~\ref{fig:sequence} illustrates the protocol sequence across four phases.
+
+\begin{figure}[htbp]
+\centerline{\includegraphics[width=\columnwidth]{charts/b402_sequence.png}}
+\caption{Protocol Sequence Diagram}
+\label{fig:sequence}
+\end{figure}
+
+The protocol operates in four phases. In Phase 0 (Setup), the client deposits escrow $E$ to the blockchain and receives depositId and statements $T_1 \ldots T_n$. In Phase 1 (Challenge), the client sends a request with pre-signature $\hat{\sigma}_1$ to the server, which executes chunk 1. Phase 2 (Progressive Delivery) repeats $n$ times: the server delivers each chunk with signature, the client verifies and reveals secret $t_i$, the server adapts the signature and broadcasts to blockchain to receive payment $p$. In Phase 3 (Settlement), upon successful completion the escrow returns to the client; if the client aborts, the server claims the escrow; if the server aborts, the escrow returns to the client.
+
+\subsubsection{Escrow Mechanism}
+
+The escrow mechanism compensates servers when clients abort prematurely. With multiplier $m = 2.0$, total escrow $E = 2P$ is deposited. Upon abort at chunk $k$, the server claims escrow portion $E/n = 2P/n$ plus accumulated payments. For example, delivering only 1 chunk yields $E/n = 2P/n$ compensation, equivalent to $2/n$ of total payment for $1/n$ of total work. This overcompensation of $+1/n$ ensures servers are never undercompensated for partial delivery.
+
+\subsubsection{Progressive Delivery}
+
+For chunkable results such as streaming, paginated, or batched responses, the protocol executes $n$ iterations. In each iteration $i$, the client sends a request with pre-signature $\hat{\sigma}_i$, the server executes and delivers the chunk with a signature, the client verifies the result, and upon validation reveals secret $t_i$. The server then adapts the signature and broadcasts it on-chain to receive payment $p$.
+
+\subsubsection{Atomic Mode}
+
+For non-chunkable results, the protocol operates in atomic mode: the client deposits escrow $E = 2P$ and creates a pre-signature locked with secret $t$, the server delivers the complete result, and the client either reveals $t$ for payment or faces timeout. Upon timeout, the server claims the escrow $E = 2P$ as compensation.
+
+\section{Security Analysis}
+
+\subsection{Adversary Model}
+
+We consider probabilistic polynomial-time (PPT) adversaries capable of corrupting clients or servers. Adversaries interact with honest parties via protocol oracles. We define three corruption types:
+
+\textbf{Type I (Malicious Client)}: Can abort at any chunk $k$, withhold secrets $t_i$, replay pre-signatures across sessions, or attempt to extract results without payment.
+
+\textbf{Type II (Malicious Server)}: Can deliver invalid results, abort before delivery, withhold adapted signatures, or attempt to claim payment without valid delivery.
+
+\textbf{Type III (Network Adversary)}: Can delay messages up to $\Delta$, reorder messages within $\Delta$, observe all traffic (passive), but cannot modify or drop honest messages.
+
+\subsection{Server-Side Trust Gap}
+
+We formalize the core problem that b402 HYBRID addresses:
+
+\begin{definition}[Server-Side Trust Gap]
+In adaptor-only protocols, when a server delivers results before the client reveals the payment secret $t$, a malicious client can abort without payment. The trust gap is formalized as:
+\[
+\mathsf{Gap} = \Pr[\text{server delivers} \mid \text{client malicious}] \times (P - \text{payment\_received})
+\]
+b402 HYBRID eliminates this gap via escrow mechanism ensuring $\text{payment} \geq \text{work\_delivered} + P/n$.
+\end{definition}
+
+This definition directly connects to the Fairness theorem (Section~\ref{sec:fairness}), where we prove that servers receive guaranteed overcompensation for partial delivery.
+
+\subsection{Atomicity}
+
+\begin{definition}[Atomicity Game $\mathsf{Atomicity}(\lambda, \mathcal{A})$]
+The game proceeds as follows:
+\begin{enumerate}
+\item Challenger generates $(sk_C, pk_C) \leftarrow \mathsf{KeyGen}(1^\lambda)$ for honest client
+\item Adversary $\mathcal{A}$ (corrupt server) receives $pk_C$ and oracle access to $\mathcal{O}_{pSign}(\cdot, \cdot)$
+\item $\mathcal{A}$ outputs $(m^*, \sigma^*)$ where $m^*$ was not queried to $\mathcal{O}_{pSign}$
+\item $\mathcal{A}$ wins if $\mathsf{Verify}(pk_C, m^*, \sigma^*) = 1$
+\end{enumerate}
+\end{definition}
+
+\begin{theorem}[Atomicity]
+Under the discrete logarithm assumption in $G$, no PPT adversary wins $\mathsf{Atomicity}(\lambda, \mathcal{A})$ with non-negligible advantage.\footnote{Due to space limitations, we provide proof sketches. Full formal proofs are provided in the extended version.}
+\end{theorem}
+
+\textit{Proof Sketch}: We construct a reduction $\mathcal{B}$ that uses any adversary $\mathcal{A}$ breaking atomicity to break Schnorr unforgeability.
+
+\textbf{Reduction Construction}:
+\begin{enumerate}
+\item Given Schnorr challenge $(pk^*, \mathcal{O}_{Sign})$, $\mathcal{B}$ sets $pk_C = pk^*$ and runs $\mathcal{A}(pk_C)$
+\item When $\mathcal{A}$ queries $\mathcal{O}_{pSign}(m, T)$:
+  \begin{itemize}
+  \item $\mathcal{B}$ queries $\mathcal{O}_{Sign}(m)$ to obtain $\sigma$
+  \item $\mathcal{B}$ computes $t = \mathsf{Extract}(\sigma, \hat{\sigma})$ by programming random oracle
+  \item Returns $\hat{\sigma}$ to $\mathcal{A}$
+  \end{itemize}
+\item When $\mathcal{A}$ outputs $(m^*, \sigma^*)$:
+  \begin{itemize}
+  \item $\mathcal{B}$ outputs the same $(m^*, \sigma^*)$ as Schnorr forgery
+  \end{itemize}
+\end{enumerate}
+
+\textbf{Analysis}: If $\mathcal{A}$ forges a valid signature $\sigma^*$ on $m^*$ without the witness $t$, then $\mathcal{B}$ successfully forges a Schnorr signature. The advantage satisfies:
+\[
+\mathsf{Adv}_{\mathcal{B}}^{\mathsf{Schnorr}} \geq \mathsf{Adv}_{\mathcal{A}}^{\mathsf{Atomicity}} - \frac{q_H^2}{2^\lambda}
+\]
+where $q_H$ is the number of random oracle queries. Under Schnorr unforgeability, $\mathsf{Adv}_{\mathcal{A}}^{\mathsf{Atomicity}}$ is negligible. $\square$
+
+\subsection{Fairness}
+\label{sec:fairness}
+
+We define the fairness game $\mathsf{Fairness}(\lambda, \mathcal{A}, n)$ where the protocol runs $n$ chunks, the adversary corrupts the client and chooses an abort point $k \in \{0, \ldots, n-1\}$. The adversary wins if payment $<$ work delivered.
+
+\begin{theorem}[Fairness]
+With escrow multiplier $m \geq 2.0$, the server receives payment $\geq$ work $+ 1/n$.
+\end{theorem}
+
+\textit{Proof}: Let the client abort at chunk index $k$ (after receiving $k+1$ chunks, indexed $0$ to $k$). The server has received progressive payments for chunks $0, \ldots, k-1$, totaling $kP/n$. The escrow claim yields $E = 2P/n$. Total server payment:
+\[
+\text{payment} = \frac{kP}{n} + \frac{2P}{n} = \frac{(k+2)P}{n}
+\]
+Work delivered is $(k+1)/n$ of total work. The difference is:
+\[
+\text{payment} - \text{work} = \frac{(k+2)P}{n} - \frac{(k+1)P}{n} = \frac{P}{n}
+\]
+Thus, server overcompensation is exactly $1/n$ of total payment, ensuring fairness. $\square$
+
+\subsection{Liveness}
+
+\begin{theorem}[Bounded Termination]
+Under semi-synchronous network model with latency bound $\Delta$, the protocol terminates within $O(n \cdot (t_{final} + \Delta))$ time.
+\end{theorem}
+
+\textit{Proof}: Each chunk iteration requires: (1) client-server round trip $\leq 2\Delta$, (2) on-chain payment settlement $\leq t_{final}$. For $n$ chunks, total time $\leq n(2\Delta + t_{final})$. Timeout mechanisms ensure abort detection within $O(\Delta)$. $\square$
+
+\subsection{Attack Vector Analysis}
+
+Table~\ref{tab:attacks} summarizes potential attacks and their mitigations.
+
+\begin{table}[htbp]
+\caption{Attack Vector Analysis}
+\begin{center}
+\begin{tabular}{|l|l|l|}
+\hline
+\textbf{Attack} & \textbf{Description} & \textbf{Mitigation} \\
+\hline
+Replay & Reuse adapted signature & depositId, chunkIndex \\
+MITM & Intercept traffic & HTTPS/TLS \\
+DoS & Spam requests & Escrow deposit \\
+Griefing & Waste computation & Escrow claim \\
+Collusion & Client-miner censor claim & Time-locked refund \\
+Front-running & Broadcast $\sigma$ before client & commit-reveal scheme \\
+Reorg & Payment rollback & $t_{confirm}$ blocks delay \\
+\hline
+\end{tabular}
+\label{tab:attacks}
+\end{center}
+\end{table}
+
+\section{Experimental Evaluation}
+
+\subsection{Experimental Setup}
+
+\textbf{Hardware:} Intel Core i7-10750H @ 2.60GHz, 16GB DDR4, Ubuntu 24.04 LTS.
+
+\textbf{Software:} Python 3.12, web3.py 7.0, hashlib, ecdsa, asyncio.
+
+\textbf{Parameters:} 1,000 agents, 1,000 units payment, 10 chunks, escrow multiplier 2.0, on-chain latency $\sim$200ms.
+
+\begin{table}[htbp]
+\caption{Simulation Parameters}
+\begin{center}
+\begin{tabular}{|l|l|l|}
+\hline
+\textbf{Parameter} & \textbf{Value} & \textbf{Rationale} \\
+\hline
+Agent distribution & Honest: 95\%, Mal: 5\% & Byzantine assumption \\
+Malicious behavior & Abort at chunk 1-3 & Strategic abort \\
+Network delay & 50-200ms & Cross-datacenter \\
+Blockchain latency & 200ms & Ethereum mainnet \\
+Timeout threshold & 30s & Practical limit \\
+Chunk count $n$ & 10 & API pagination standard \\
+Payment $P$ & 1,000 units & Test value \\
+\hline
+\end{tabular}
+\label{tab:params}
+\end{center}
+\end{table}
+
+\subsection{Configurations}
+
+We evaluate five configurations to assess protocol performance under varying conditions. Table~\ref{tab:configs} summarizes the experimental configurations.
+
+\begin{table}[htbp]
+\caption{Experimental Configurations}
+\begin{center}
+\begin{tabular}{|l|l|c|c|c|}
+\hline
+\textbf{Config} & \textbf{Description} & \textbf{Latency} & \textbf{Mal. Client} & \textbf{Mal. Server} \\
+\hline
+C1 & Baseline & 50ms & 5\% & 1\% \\
+C2 & Higher latency & 100ms & 5\% & 1\% \\
+C3 & High latency stress & 200ms & 5\% & 1\% \\
+C4 & Adversarial stress & 50ms & 10\% & 2\% \\
+C5 & Ideal (no adv.) & 50ms & 0\% & 0\% \\
+\hline
+\end{tabular}
+\label{tab:configs}
+\end{center}
+\end{table}
+
+\textbf{Configuration Rationale:} C1 represents typical cross-datacenter latency with moderate adversarial presence (5\% malicious clients based on Byzantine assumptions). C2 simulates cross-regional deployment. C3 stresses unreliable networks. C4 doubles malicious ratio to test resilience. C5 provides upper bound performance.
+
+Table~\ref{tab:results} presents the experimental results across five configurations.
+
+\begin{table}[htbp]
+\caption{Experimental Results}
+\begin{center}
+\begin{tabular}{|l|c|c|c|c|c|}
+\hline
+\textbf{Metric} & \textbf{C1} & \textbf{C2} & \textbf{C3} & \textbf{C4} & \textbf{C5} \\
+\hline
+Latency Mean (s) & 3.81 & 4.83 & 6.84 & 3.75 & 3.99 \\
+Latency P95 (s) & 5.24 & 6.37 & 8.96 & 5.20 & 5.39 \\
+Success Rate (\%) & 94.0 & 94.0 & 94.0 & 88.0 & 100.0 \\
+Throughput (RPS) & 26.2 & 20.7 & 14.6 & 26.7 & 25.1 \\
+Overcomp. (\%) & +10.0 & +10.0 & +10.0 & +10.0 & N/A \\
+\hline
+\end{tabular}
+\label{tab:results}
+\end{center}
+\end{table}
+
+\begin{figure}[htbp]
+\centerline{\includegraphics[width=\columnwidth]{charts/figure3_latency.png}}
+\caption{Latency Distribution}
+\label{fig:latency}
+\end{figure}
+
+\begin{figure}[htbp]
+\centerline{\includegraphics[width=\columnwidth]{charts/figure4_success_throughput.png}}
+\caption{Success Rate and Throughput}
+\label{fig:throughput}
+\end{figure}
+
+\subsection{Analysis}
+
+\textbf{Latency}: 3.8--6.8 seconds end-to-end, dominated by on-chain operations (12 transactions $\times$ $\sim$200ms). Network latency impact is linear with chunk count.
+
+\textbf{Success Rate}: 94\% with 5\% malicious clients, dropping to 88\% with 10\%. All failures are captured by escrow mechanism.
+
+\textbf{Fairness}: Consistent 10\% overcompensation in abort scenarios, matching theoretical analysis ($1/n = 1/10 = 10\%$).
+
+\section{Discussion}
+
+\subsection{Comparison with a402}
+
+\begin{figure}[htbp]
+\centerline{\includegraphics[width=\columnwidth]{charts/figure5_comparison.png}}
+\caption{Protocol Comparison}
+\label{fig:comparison}
+\end{figure}
+
+Table~\ref{tab:comparison} compares b402 HYBRID with a402 quantitatively.
+
+\begin{table}[htbp]
+\caption{b402 HYBRID vs a402 Quantitative Comparison}
+\begin{center}
+\begin{tabular}{|l|l|l|r|}
+\hline
+\textbf{Metric} & \textbf{a402} & \textbf{b402} & \textbf{$\Delta$} \\
+\hline
+Atomicity & Strict (TEE) & Economic & -- \\
+Trust Model & TEE+Chain & Crypto+Chain & -- \\
+E2E Latency & ~4.1s & 3.81s & -7\% \\
+TEE Init & +2.3s & N/A & -- \\
+Success Rate & 100\%* & 94\% & -6\% \\
+Cap. Eff. (Seq.) & N/A & 1.2x & -- \\
+Cap. Eff. (Atom.) & \textbf{1.0x} & 3.0x & +200\% \\
+Hardware & SGX required & Standard & -- \\
+\hline
+\end{tabular}
+\label{tab:comparison}
+\end{center}
+\end{table}
+
+\textbf{Baseline Methodology:} We simulate a402 with identical parameters under ideal conditions (no network failures, instant TEE responses), adding +2.3s for TEE initialization (Intel SGX benchmark). Results represent theoretical upper bound rather than real-world performance. Direct comparison should be interpreted as trade-off analysis rather than absolute claims.
+
+\textbf{Key Trade-offs:} (1) b402 achieves 7\% lower latency by eliminating TEE overhead. (2) a402's 1.0x lockup is superior for atomic transactions; b402 sequential mode averages 1.2x lockup due to progressive escrow release, while atomic mode requires 3.0x (2P escrow + P payment). (3) b402 deploys on any EVM chain; a402 requires SGX infrastructure. (4) a402's security rests on TEE integrity (Spectre, Meltdown vulnerabilities); b402 relies on cryptographic hardness only.
+
+\textbf{Design Insights:}
+\begin{enumerate}
+\item \textbf{Crypto vs TEE Trade-off}: b402 trades capital efficiency for elimination of hardware trust. This trade-off is favorable for commodity deployments where TEE infrastructure is unavailable or undesirable.
+\item \textbf{Incentive over Strict Security}: Economic fairness (overcompensation) provides practical security without formal atomicity, aligning with real-world payment systems where incentives matter more than cryptographic guarantees.
+\item \textbf{Chunkable vs Non-chunkable}: The protocol excels for chunkable results (1.2$\times$ lockup) but faces limitations for atomic responses (3$\times$ lockup). Designers should consider API response structure when choosing protocols.
+\end{enumerate}
+
+\textbf{On Economically Enforced Atomicity}: While b402 HYBRID does not achieve strict atomicity in the cryptographic sense (which would require hardware guarantees like TEE), we argue that economically enforced atomicity is \textit{sufficient and practical} for real-world Agentic Commerce. The overcompensation mechanism ensures servers are never undercompensated for work delivered, aligning incentives for honest behavior. This trade-off between strict atomicity and deployment flexibility---eliminating hardware trust assumptions---is a deliberate design choice favoring accessibility over theoretical perfection.
+
+\subsection{Limitations}
+
+\begin{itemize}
+\item \textbf{Capital Efficiency}: Requires 1.2x--3x lockup vs a402's 1x. For high-value atomic transactions (non-chunkable results), the 3x lockup may be prohibitive. This is the fundamental trade-off for eliminating TEE trust assumptions.
+
+\item \textbf{Non-chunkable Results}: APIs returning single atomic responses require the 3x lockup mode, limiting applicability for certain use cases. Future work may explore multi-party escrow pools to amortize lockup costs.
+
+\item \textbf{Griefing Attacks}: Malicious clients can waste server computation by aborting after the first chunk. The escrow mechanism compensates servers (+10\%), but computation time is lost. Rate limiting and reputation systems can mitigate this.
+
+\item \textbf{On-chain Costs}: Each chunk requires an on-chain transaction, incurring gas fees. For high-frequency low-value transactions, off-chain state channels or optimistic rollups could reduce costs by 90\%+.
+\end{itemize}
+
+\subsection{Future Work}
+
+\begin{enumerate}
+\item \textbf{State Channel Integration}: Extending b402 HYBRID with payment channels could reduce on-chain footprint to a single deposit and withdrawal, with intermediate payments settled off-chain. Preliminary analysis suggests 90\%+ cost reduction.
+
+\item \textbf{Optional TEE Layer}: A hybrid deployment where servers optionally use TEE for high-value atomic transactions could combine b402's crypto guarantees with a402's capital efficiency. The TEE would be a performance optimization, not a security requirement.
+
+\item \textbf{Zero-Knowledge Proofs}: Integrating zk-SNARKs could enable privacy-preserving payments and execution proofs, hiding transaction amounts and API details from blockchain observers.
+
+\item \textbf{Multi-party Escrow}: A pooled escrow mechanism where multiple clients contribute to a shared escrow fund could amortize lockup costs and improve capital efficiency for high-volume scenarios.
+
+\item \textbf{Testnet Deployment}: Real-world evaluation on Ethereum testnets (Sepolia, Goerli) would validate gas costs, latency, and integration complexity with actual API providers.
+\end{enumerate}
+
+\section{Conclusion}
+
+We presented b402 HYBRID, a trust-minimized atomic payment protocol for Agentic Commerce that eliminates the Server-Side Trust Gap through a novel combination of adaptor signatures, escrow mechanism, and progressive delivery. Our approach achieves economically enforced atomicity without Trusted Execution Environments, trading capital efficiency (1.2x for sequential, 3.0x for atomic mode) for deployment on commodity hardware and elimination of hardware trust assumptions.
+
+The protocol provides formal guarantees: (1) Atomicity under discrete logarithm hardness, preventing either party from obtaining benefits without fulfilling their obligations; (2) Fairness ensuring servers receive $\geq$ work delivered + 1/n, incentivizing honest participation; (3) Bounded termination under semi-synchronous network conditions.
+
+Experimental evaluation with 1,000 simulated agents demonstrates practical deployability: 94\% success rate under 5\% malicious client presence, 3.8--6.8s end-to-end latency dominated by on-chain operations, and consistent 10\% server overcompensation in abort scenarios. Compared to TEE-based a402, b402 HYBRID achieves 7\% lower latency by eliminating enclave initialization while providing transparent, auditable operations on standard infrastructure.
+
+b402 HYBRID is recommended for chunkable API results (streaming, paginated, batched) and scenarios where hardware trust assumptions are undesirable. For high-value atomic transactions where capital efficiency is critical, a402 remains preferable. Future work will explore state channel integration for cost reduction and testnet deployment for real-world validation.
+
+\textbf{Reproducibility}: Implementation code and simulation scripts will be released upon acceptance at \url{https://github.com/anonymous/b402-hybrid}.
+
+\section*{Acknowledgment}
+
+This research is supported by the University of Economics Ho Chi Minh City (UEH).
+
+\begin{thebibliography}{00}
+
+\bibitem{poelstra2020} A. Poelstra, ``Adaptor Signatures and Atomic Swaps from Scriptless Scripts,'' \textit{Bitcoin Magazine}, 2020.
+
+\bibitem{aumayr2021} L. Aumayr et al., ``Generalized Channels from Limited Blockchain Scripts and Adaptor Signatures,'' \textit{ASIACRYPT}, 2021.
+
+\bibitem{lightning} J. Poon and T. Dryja, ``The Bitcoin Lightning Network: Scalable Off-Chain Instant Payments,'' 2016.
+
+\bibitem{raiden} Raiden Network. [Online]. Available: https://raiden.network
+
+\bibitem{perun} S. Dziembowski et al., ``Perun: Virtual Payment Hubs over Cryptographic Currencies,'' \textit{IEEE S\&P}, 2019.
+
+\bibitem{even1985} S. Even, O. Goldreich, and A. Lempel, ``A Randomized Protocol for Signing Contracts,'' \textit{CACM}, 1985.
+
+\bibitem{asokan2002} N. Asokan, V. Shoup, and M. Waidner, ``Optimistic Fair Exchange of Digital Signatures,'' \textit{IEEE JSAC}, 2002.
+
+\bibitem{a402} Y. Li, L. Wang, et al., ``A402: Binding Cryptocurrency Payments to Service Execution for Agentic Commerce,'' \textit{arXiv:2603.01179}, 2026.
+
+\bibitem{spectre} P. Kocher et al., ``Spectre Attacks: Exploiting Speculative Execution,'' \textit{IEEE S\&P}, 2019.
+
+\bibitem{meltdown} M. Lipp et al., ``Meltdown: Reading Kernel Memory from User Space,'' \textit{USENIX Security}, 2018.
+
+\bibitem{foreshadow} O. Weisse et al., ``Foreshadow: Extracting the Keys to the Intel SGX Kingdom,'' \textit{USENIX Security}, 2018.
+
+\bibitem{plundervolt} K. Murdock et al., ``Plundervolt: Software-based Fault Injection Attacks against Intel SGX,'' \textit{IEEE S\&P}, 2020.
+
+\bibitem{schnorr1991} C. P. Schnorr, ``Efficient Signature Generation by Smart Cards,'' \textit{Journal of Cryptology}, 1991.
+
+\bibitem{bip340} BIP-340: Schnorr Signatures for secp256k1. [Online]. Available: https://github.com/bitcoin/bips
+
+\bibitem{rfc7231} RFC 7231: HTTP/1.1 Semantics and Content, IETF, 2014.
+
+\end{thebibliography}
+
+\end{document}
+

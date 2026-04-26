@@ -1,0 +1,79 @@
+[build-system]
+requires = ["setuptools>=61.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "b402-sdk"
+version = "1.0.0"
+description = "Trust-Minimized Atomic Payment SDK for Autonomous HTTP Commerce"
+readme = "README.md"
+license = {text = "MIT"}
+authors = [
+    {name = "Tan Huy", email = "huybui.31241025366@st.ueh.edu.vn"}
+]
+requires-python = ">=3.10"
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Office/Business :: Financial",
+    "Topic :: Security :: Cryptography",
+]
+dependencies = [
+    "aiohttp>=3.9.0",
+    "ecdsa>=0.18.0",
+    "pydantic>=2.0.0",
+]
+
+[project.optional-dependencies]
+web3 = ["web3>=7.0.0"]
+dev = [
+    "pytest>=8.0.0",
+    "pytest-asyncio>=0.23.0",
+    "pytest-cov>=4.1.0",
+    "black>=24.0.0",
+    "isort>=5.13.0",
+    "mypy>=1.8.0",
+]
+all = [
+    "web3>=7.0.0",
+    "pytest>=8.0.0",
+    "pytest-asyncio>=0.23.0",
+    "pytest-cov>=4.1.0",
+    "black>=24.0.0",
+    "isort>=5.13.0",
+    "mypy>=1.8.0",
+]
+
+[project.scripts]
+b402 = "b402_sdk.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/hyuse/b402-sdk"
+Documentation = "https://b402.hyuse.me/docs"
+Repository = "https://github.com/hyuse/b402-sdk.git"
+
+[tool.black]
+line-length = 88
+target-version = ["py310", "py311", "py312"]
+
+[tool.isort]
+profile = "black"
+line_length = 88
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+
+[tool.mypy]
+python_version = "3.10"
+warn_return_any = true
+warn_unused_configs = true
+disallow_untyped_defs = true
